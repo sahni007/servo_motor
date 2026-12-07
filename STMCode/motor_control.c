@@ -56,33 +56,32 @@ static void set_pwm(uint8_t channel, uint8_t value)
 }
 
 /*******************************************************************************
- * @brief   Applies direction and PWM duty to one motor.
+ * @brief   Applies a signed PWM command to one motor.
  *
  * @details Sets the direction GPIO and updates its PWM channel. A zero
- *          direction clears the direction pin and sets duty to zero.
+ *          command stops the motor.
  *
  * @author  Varun Sahni
  * @date    2026-11-17
  *
  * @param   direction_mask  GPIOC bit mask for the motor direction output.
  * @param   pwm_channel     TIM2 PWM channel used by the motor.
- * @param   direction       Direction: 1 forward, -1 reverse, 0 stopped.
- * @param   speed           PWM speed command from 0 to 255.
+ * @param   command         Signed speed command from -255 to 255.
  *
  * @return  None.
  ******************************************************************************/
 static void drive_motor(uint8_t direction_mask, uint8_t pwm_channel,
-                        int8_t direction, uint8_t speed)
+                        int16_t command)
 {
-    if (direction > 0)
+    if (command > 0)
     {
         GPIOC_ODR |= direction_mask;
-        set_pwm(pwm_channel, (uint8_t)(255U - speed));
+        set_pwm(pwm_channel, (uint8_t)(255U - (uint8_t)command));
     }
-    else if (direction < 0)
+    else if (command < 0)
     {
         GPIOC_ODR &= (uint8_t)~direction_mask;
-        set_pwm(pwm_channel, speed);
+        set_pwm(pwm_channel, (uint8_t)(-command));
     }
     else
     {
@@ -125,26 +124,55 @@ void MotorControl_Init(void)
 }
 
 /*******************************************************************************
- * @brief   Applies both motor commands and updates driver enable.
+ * @brief   Applies elevon-style mixing to both motor commands.
  *
- * @details Drives each motor using its direction and speed, then enables the
- *          driver while at least one servo command is valid.
+ * @details Combines the two signed input axes as sum and difference, then
+ *          enables the driver only while both input commands are valid.
  *
  * @author  Varun Sahni
  * @date    2026-11-17
  *
- * @param   command1  Motor command for motor 1.
- * @param   command2  Motor command for motor 2.
+ * @param   command1  First axis command from servo input 1.
+ * @param   command2  Second axis command from servo input 2.
  *
  * @return  None.
  ******************************************************************************/
 void MotorControl_Apply(const MotorCommand *command1,
                         const MotorCommand *command2)
 {
-    drive_motor(MOTOR1_A_MASK, 1, command1->direction, command1->speed);
-    drive_motor(MOTOR2_A_MASK, 3, command2->direction, command2->speed);
+    int16_t axis1;
+    int16_t axis2;
+    int16_t motor1;
+    int16_t motor2;
+    uint16_t max_command;
 
-    if (command1->valid || command2->valid)
+    if (command1->valid && command2->valid)
+    {
+        axis1 = command1->direction * (int16_t)command1->speed;
+        axis2 = command2->direction * (int16_t)command2->speed;
+        motor1 = axis1 + axis2;
+        motor2 = axis1 - axis2;
+
+        max_command = (uint16_t)((motor1 < 0) ? -motor1 : motor1);
+        if ((uint16_t)((motor2 < 0) ? -motor2 : motor2) > max_command)
+            max_command = (uint16_t)((motor2 < 0) ? -motor2 : motor2);
+
+        if (max_command > 255U)
+        {
+            motor1 = (int16_t)(((int32_t)motor1 * 255L) / max_command);
+            motor2 = (int16_t)(((int32_t)motor2 * 255L) / max_command);
+        }
+    }
+    else
+    {
+        motor1 = 0;
+        motor2 = 0;
+    }
+
+    drive_motor(MOTOR1_A_MASK, 1, motor1);
+    drive_motor(MOTOR2_A_MASK, 3, motor2);
+
+    if (command1->valid && command2->valid)
         GPIOC_ODR |= DRIVER_ENABLE;
     else
         GPIOC_ODR &= (uint8_t)~DRIVER_ENABLE;
