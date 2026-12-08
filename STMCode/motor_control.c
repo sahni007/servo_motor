@@ -1,4 +1,5 @@
 #include "stm8s.h"
+#include "stm8s_tim1.h"
 #include "motor_control.h"
 
 #define REG8(address) (*(volatile uint8_t *)(address))
@@ -23,6 +24,34 @@
 #define TIM2_CCR3L  REG8(0x5316)
 
 #define PWM_PERIOD_COUNTS 1000U
+
+/* Output moves RAMP_STEP counts per 1 ms (125 TIM1 ticks): full reversal ~255 ms. */
+#define RAMP_STEP           2
+#define RAMP_INTERVAL_TICKS 125U
+
+static int16_t output1 = 0;
+static int16_t output2 = 0;
+static uint16_t last_ramp_ticks = 0;
+
+/*******************************************************************************
+ * @brief   Moves a motor output one step toward its target.
+ *
+ * @details Limits the rate of change so a direction reversal passes through
+ *          zero gradually instead of switching instantly at full power.
+ *
+ * @param   current  Present signed output, -255 to 255.
+ * @param   target   Requested signed output, -255 to 255.
+ *
+ * @return  int16_t Next signed output.
+ ******************************************************************************/
+static int16_t ramp_toward(int16_t current, int16_t target)
+{
+    if (target > current + RAMP_STEP)
+        return (int16_t)(current + RAMP_STEP);
+    if (target < current - RAMP_STEP)
+        return (int16_t)(current - RAMP_STEP);
+    return target;
+}
 
 /*******************************************************************************
  * @brief   Writes an 8-bit duty command to a TIM2 PWM channel.
@@ -165,12 +194,22 @@ void MotorControl_Apply(const MotorCommand *command1,
     }
     else
     {
+        /* Signal loss stops immediately, without ramping. */
         motor1 = 0;
         motor2 = 0;
+        output1 = 0;
+        output2 = 0;
     }
 
-    drive_motor(MOTOR1_A_MASK, 1, motor1);
-    drive_motor(MOTOR2_A_MASK, 3, motor2);
+    if ((uint16_t)(TIM1_GetCounter() - last_ramp_ticks) >= RAMP_INTERVAL_TICKS)
+    {
+        last_ramp_ticks = TIM1_GetCounter();
+        output1 = ramp_toward(output1, motor1);
+        output2 = ramp_toward(output2, motor2);
+    }
+
+    drive_motor(MOTOR1_A_MASK, 1, output1);
+    drive_motor(MOTOR2_A_MASK, 3, output2);
 
     if (command1->valid && command2->valid)
         GPIOC_ODR |= DRIVER_ENABLE;

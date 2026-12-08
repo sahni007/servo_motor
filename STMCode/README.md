@@ -3,17 +3,16 @@
 ## Overview
 
 This firmware runs on an STM8S003F3 using STVD, the Cosmic C compiler, and the
-STM8S Standard Peripheral Library. It reads two RC servo-style PWM inputs,
-converts each pulse width to a direction and speed command, and controls two
-motors. It also checks the configured analog fault-sense inputs and indicates
-status with an LED.
+STM8S Standard Peripheral Library. It reads two RC servo axis signals, applies
+elevon-style mixing to control two motors, checks the configured analog
+fault-sense inputs, and indicates status with an LED.
 
 ## Hardware connections
 
 | Signal | MCU pin | Function |
 |---|---|---|
-| Servo input 1 | PA1 | Port A GPIO interrupt input |
-| Servo input 2 | PA2 | Port A GPIO interrupt input |
+| Mix input 1 (servo 1) | PA1 | Port A GPIO interrupt input |
+| Mix input 2 (servo 2) | PA2 | Port A GPIO interrupt input |
 | Motor 1 direction | PC6 | Direction control |
 | Motor 1 PWM | PD4 / TIM2_CH1 | PWM output |
 | Motor 2 direction | PC7 | Direction control |
@@ -41,11 +40,34 @@ powering the motors.
 - `fault_monitor.c` reads the enabled analog inputs and tracks confirmed faults.
 - `status_led.c` updates the normal/fault LED blink pattern.
 
-`motor_command.h` defines the command passed from servo decoding to motor
+`motor_command.h` defines the decoded input-axis commands passed to motor
 control. `app_config.h` contains the application-wide `FAULT_SHUTDOWN` option.
 TIM1 runs at 125 kHz (8-microsecond ticks) for pulse capture and elapsed time;
-TIM2 generates 16 kHz motor PWM. The control behavior and pin assignments are
-unchanged.
+TIM2 generates 16 kHz motor PWM.
+
+### Elevon-style mix
+
+```text
+Mix input 1 (PA1) ─┐
+                   ├─> Pulse capture/validation ─> signed axis 1 + axis 2
+Mix input 2 (PA2) ─┘                                  │
+                                                      v
+                                            Elevon mix + normalize
+                                            Motor 1 = axis 1 + axis 2
+                                            Motor 2 = axis 1 - axis 2
+                                            │                 │
+                                            v                 v
+                                          Motor 1           Motor 2
+```
+
+Each input is centered at 1500 us: above center is positive, below center is
+negative, and the existing 50 us deadband produces zero. A positive input 2
+command adds to Motor 1 and subtracts from Motor 2. Mixed outputs
+are proportionally scaled together if either exceeds full command, preserving
+the mix ratio. Both signals must be valid; if either is missing or stale, both
+motors stop and the driver is disabled. Assign the transmitter functions to
+CH1 and CH2 as required by the receiver; the firmware treats them as two
+centered, reversible axes.
 
 ### Servo pulse measurement
 
@@ -76,8 +98,12 @@ command a stop. Speed is scaled to 0–255.
 
 ### Driving motors
 
-`motor_control.c` sets motor direction and PWM. The driver enable pin is high
-while either servo input is valid and low when neither input is valid.
+`motor_control.c` combines the two signed inputs using elevon-style sum and
+difference, proportionally limits the resulting motor commands to the PWM
+range, and sets motor direction and PWM. The driver is enabled only while both
+inputs are valid. Output changes are rate-limited (about 255 ms for a full
+reversal) so a sudden 1000↔2000 µs input change does not flip the motors at
+full power; loss of either signal still stops them immediately.
 
 ### Fault checks and LED
 
