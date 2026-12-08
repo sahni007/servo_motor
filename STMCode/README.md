@@ -101,7 +101,9 @@ command a stop. Speed is scaled to 0–255.
 `motor_control.c` combines the two signed inputs using elevon-style sum and
 difference, proportionally limits the resulting motor commands to the PWM
 range, and sets motor direction and PWM. The driver is enabled only while both
-inputs are valid.
+inputs are valid. Output changes are rate-limited (about 255 ms for a full
+reversal) so a sudden 1000↔2000 µs input change does not flip the motors at
+full power; loss of either signal still stops them immediately.
 
 ### Fault checks and LED
 
