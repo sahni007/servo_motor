@@ -1,0 +1,67 @@
+name: BoardBringUpV2 Source Validation
+
+on:
+  push:
+    paths:
+      - "BoardBringUpV2/**"
+      - ".github/workflows/board-bringup-v2.yml"
+  pull_request:
+    paths:
+      - "BoardBringUpV2/**"
+  workflow_dispatch:
+
+jobs:
+  validate-v2-source:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required V2 source files
+        shell: bash
+        run: |
+          set -e
+          required=(
+            BoardBringUpV2/main.c
+            BoardBringUpV2/board.c
+            BoardBringUpV2/fault_monitor.c
+            BoardBringUpV2/motor_control.c
+            BoardBringUpV2/servo_input_v2.c
+            BoardBringUpV2/status_led.c
+            BoardBringUpV2/v2_sensors.c
+            BoardBringUpV2/uart_log.c
+            BoardBringUpV2/uart_log.h
+          )
+
+          for file in "${required[@]}"; do
+            test -f "$file" || { echo "Missing required file: $file"; exit 1; }
+          done
+
+          if find BoardBringUpV2 -maxdepth 1 -type f \( -name '*.stp' -o -name '*.lkf' -o -name '*.ewp' \) | grep -q .; then
+            echo "V2 build project found."
+          else
+            echo "V2 build project not found."
+            echo "Cosmic/STVD firmware build cannot run on GitHub-hosted runners without the STM8 project file and STM8S005 peripheral library headers."
+          fi
+
+      - name: Verify V2 source isolation
+        shell: bash
+        run: |
+          set -e
+          if grep -R "STMCode/" -n BoardBringUpV2; then
+            echo "BoardBringUpV2 contains a source reference to STMCode."
+            exit 1
+          fi
+
+      - name: Package BoardBringUpV2 source
+        shell: bash
+        run: |
+          set -e
+          zip -r BoardBringUpV2-source.zip BoardBringUpV2
+
+      - name: Upload source package
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoardBringUpV2-source
+          path: BoardBringUpV2-source.zip

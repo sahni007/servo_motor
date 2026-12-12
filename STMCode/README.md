@@ -102,8 +102,9 @@ command a stop. Speed is scaled to 0–255.
 difference, proportionally limits the resulting motor commands to the PWM
 range, and sets motor direction and PWM. The driver is enabled only while both
 inputs are valid. Output changes are rate-limited (about 255 ms for a full
-reversal) so a sudden 1000↔2000 µs input change does not flip the motors at
-full power; loss of either signal still stops them immediately.
+reversal), with a 20 ms zero-output dwell before changing direction. This
+keeps a sudden 1000↔2000 µs input change from switching directly at full power;
+loss of either signal still stops the motors immediately.
 
 ### Fault checks and LED
 

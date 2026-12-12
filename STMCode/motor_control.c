@@ -28,10 +28,15 @@
 /* Output moves RAMP_STEP counts per 1 ms (125 TIM1 ticks): full reversal ~255 ms. */
 #define RAMP_STEP           2
 #define RAMP_INTERVAL_TICKS 125U
+#define REVERSAL_DELAY_TICKS 2500U
 
 static int16_t output1 = 0;
 static int16_t output2 = 0;
 static uint16_t last_ramp_ticks = 0;
+static uint16_t output1_zero_ticks = 0;
+static uint16_t output2_zero_ticks = 0;
+static int8_t output1_last_direction = 0;
+static int8_t output2_last_direction = 0;
 
 /*******************************************************************************
  * @brief   Moves a motor output one step toward its target.
@@ -51,6 +56,37 @@ static int16_t ramp_toward(int16_t current, int16_t target)
     if (target < current - RAMP_STEP)
         return (int16_t)(current - RAMP_STEP);
     return target;
+}
+
+static int16_t ramp_motor(int16_t current, int16_t target, uint16_t now,
+                          uint16_t *zero_ticks, int8_t *last_direction)
+{
+    int16_t next;
+    int8_t target_direction;
+
+    if (current != 0)
+    {
+        *last_direction = (current > 0) ? 1 : -1;
+        if (target == 0 || (target > 0) != (current > 0))
+        {
+            next = ramp_toward(current, 0);
+            if (next == 0)
+                *zero_ticks = now;
+            return next;
+        }
+        return ramp_toward(current, target);
+    }
+
+    if (target == 0)
+        return 0;
+
+    target_direction = (target > 0) ? 1 : -1;
+    if (target_direction != *last_direction &&
+        (uint16_t)(now - *zero_ticks) < REVERSAL_DELAY_TICKS)
+        return 0;
+
+    *last_direction = target_direction;
+    return ramp_toward(0, target);
 }
 
 /*******************************************************************************
@@ -174,6 +210,7 @@ void MotorControl_Apply(const MotorCommand *command1,
     int16_t motor1;
     int16_t motor2;
     uint16_t max_command;
+    uint16_t now;
 
     if (command1->valid && command2->valid)
     {
@@ -201,11 +238,14 @@ void MotorControl_Apply(const MotorCommand *command1,
         output2 = 0;
     }
 
-    if ((uint16_t)(TIM1_GetCounter() - last_ramp_ticks) >= RAMP_INTERVAL_TICKS)
+    now = TIM1_GetCounter();
+    if ((uint16_t)(now - last_ramp_ticks) >= RAMP_INTERVAL_TICKS)
     {
-        last_ramp_ticks = TIM1_GetCounter();
-        output1 = ramp_toward(output1, motor1);
-        output2 = ramp_toward(output2, motor2);
+        last_ramp_ticks = now;
+        output1 = ramp_motor(output1, motor1, now, &output1_zero_ticks,
+                             &output1_last_direction);
+        output2 = ramp_motor(output2, motor2, now, &output2_zero_ticks,
+                             &output2_last_direction);
     }
 
     drive_motor(MOTOR1_A_MASK, 1, output1);
