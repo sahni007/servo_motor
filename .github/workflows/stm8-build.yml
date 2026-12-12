@@ -1,0 +1,33 @@
+
+name: STM8S005K6 Cloud Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build STM8 Firmware
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout firmware source
+        uses: actions/checkout@v4
+
+      - name: Check Windows cloud environment
+        shell: powershell
+        run: |
+          Write-Host "STM8 Cloud Build Started"
+          Write-Host "Computer: $env:COMPUTERNAME"
+          Write-Host "Operating System:"
+          Get-CimInstance Win32_OperatingSystem |
+            Select-Object Caption, Version
+
+      - name: Display firmware files
+        shell: powershell
+        run: |
+          Write-Host "Repository files:"
+          Get-ChildItem -Recurse -File |
+            Select-Object -ExpandProperty FullName
