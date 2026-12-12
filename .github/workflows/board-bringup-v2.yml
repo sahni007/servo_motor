@@ -8,7 +8,11 @@ on:
   pull_request:
     paths:
       - "BoardBringUpV2/**"
+      - ".github/workflows/board-bringup-v2.yml"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   validate-v2-source:
