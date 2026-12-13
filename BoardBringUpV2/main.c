@@ -71,9 +71,9 @@ int main(void)
         V2Sensors_Read(&sensor_data);
         fault_active = FaultMonitor_Update();
 
-        if (previous_valid1 != 0 && command1->valid == 0)
+        if (previous_valid1 != 0 && command1.valid == 0)
             UartLog_WriteString("ERR SERVO1 pulse invalid or stale\r\n");
-        if (previous_valid2 != 0 && command2->valid == 0)
+        if (previous_valid2 != 0 && command2.valid == 0)
             UartLog_WriteString("ERR SERVO2 pulse invalid or stale\r\n");
 
         if (previous_fault == 0 && fault_active != 0)
@@ -81,8 +81,8 @@ int main(void)
         if (previous_fault != 0 && fault_active == 0)
             UartLog_WriteString("FAULT cleared\r\n");
 
-        previous_valid1 = command1->valid;
-        previous_valid2 = command2->valid;
+        previous_valid1 = command1.valid;
+        previous_valid2 = command2.valid;
         previous_fault = fault_active;
 
         {
