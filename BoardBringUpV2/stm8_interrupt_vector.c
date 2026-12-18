@@ -31,7 +31,7 @@ struct interrupt_vector {
 }
 
 extern void _stext();     /* startup routine */
-extern @far @interrupt void EXTI_PORTA_IRQHandler(void);
+extern @far @interrupt void EXTI_PORTD_IRQHandler(void);
 extern @far @interrupt void TIM4_UPD_OVF_IRQHandler(void);
 
 struct interrupt_vector const _vectab[] = {
@@ -40,10 +40,10 @@ struct interrupt_vector const _vectab[] = {
 	{0x82, NonHandledInterrupt}, /* irq0  */
 	{0x82, NonHandledInterrupt}, /* irq1  */
 	{0x82, NonHandledInterrupt}, /* irq2  */
-	{0x82, EXTI_PORTA_IRQHandler}, /* irq3: EXTI port A */
+	{0x82, NonHandledInterrupt}, /* irq3 */
 	{0x82, NonHandledInterrupt}, /* irq4  */
 	{0x82, NonHandledInterrupt}, /* irq5  */
-	{0x82, NonHandledInterrupt}, /* irq6  */
+	{0x82, EXTI_PORTD_IRQHandler}, /* irq6: EXTI port D */
 	{0x82, NonHandledInterrupt}, /* irq7  */
 	{0x82, NonHandledInterrupt}, /* irq8  */
 	{0x82, NonHandledInterrupt}, /* irq9  */

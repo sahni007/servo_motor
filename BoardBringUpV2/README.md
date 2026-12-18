@@ -1,9 +1,8 @@
 # STM8 20A Dual Motor V2 Board Bring-Up Firmware
 
 This folder is an isolated copy of the firmware from `../STMCode`. The original
-`STMCode` sources are not modified. This README describes the copied code and
-separates implemented behavior from V2 board pin assignments that still need
-verification.
+`STMCode` sources are not modified. Pin assignments below match the 20A Dual
+Motor V2 schematic; electrical behavior still needs bench verification.
 
 ## Intended behavior
 
@@ -30,8 +29,8 @@ The new `v2_sensors.c` module reads V2 hardware version and temperature nets:
 
 - `HW_Ver_1`: PA1, hardware-version bit 0
 - `HW_Ver_2`: PA2, hardware-version bit 1
-- `TEMP_SEN_1`: PB3, ADC channel 3
-- `TEMP_SEN_2`: PB2, ADC channel 2
+- `TEMP_SEN_1`: PB5, ADC channel 5
+- `TEMP_SEN_2`: PB1, ADC channel 1
 
 `V2Sensors_Read()` stores a 2-bit hardware-version code and returns both
 temperature-sensor values as 10-bit ADC counts and millivolts. Degree-Celsius
@@ -46,15 +45,14 @@ Initializes all modules and runs the continuous motor-control loop.
 
 ### `board.c`
 
-Selects the undivided 16 MHz HSI clock, configures GPIO output/interrupt areas,
-and starts TIM1 as an 8-microsecond timebase.
+Selects the undivided 16 MHz HSI clock, configures GPIO, and starts TIM2 as an
+8-microsecond timebase. TIM1 is reserved for motor PWM.
 
-### `servo_input_v2.c`
+### `servo_input.c`
 
-Polls the V2 servo nets on PD3 and PD4 and captures their pulse widths with
-TIM1. Measurements outside 800-2200 microseconds are invalid. This polling
-bring-up implementation is separate from the original interrupt-based
-`servo_input.c` module.
+Captures rising and falling edges on the V2 RC input pins, PD2 and PD4, using
+the Port D external interrupt and TIM2. Measurements outside 800-2200
+microseconds are invalid.
 
 Each valid pulse is decoded around 1500 microseconds:
 
@@ -64,6 +62,8 @@ Each valid pulse is decoded around 1500 microseconds:
 
 An input is also invalid when no recent pulse is available within the configured
 30 ms stale-time limit.
+
+`servo_input_v2.c` is a legacy polling implementation and is not used by `main.c`.
 
 ### `motor_control.c`
 
@@ -81,17 +81,16 @@ The motor outputs are ramped in 2-count steps approximately every 1 ms. On a
 reversal or stop, the output ramps to zero and a reversing motor holds zero for
 20 ms before starting in the new direction.
 
-V2 hardware mapping:
+V2 schematic mapping:
 
-- Motor 1 phase/direction: `PC2`, PWM: `PC1/TIM1_CH1`
-- Motor 2 phase/direction: `PC3`, PWM: `PD2/TIM2_CH3`
-- Shared sleep: `PF4/nSLeep`, active low
-- Servo 1: `PD4/I/P_Signal_1`
-- Servo 2: `PD3/I/P_Signal_2`
+- Motor 1 phase/direction: `PC1`, PWM: `PC2/TIM1_CH2`
+- Motor 2 phase/direction: `PC3`, PWM: `PC4/TIM1_CH4`
+- Shared driver sleep/enable: `PE5/nSLeep` (low sleeps, high enables)
+- RC input 1: `PD2/I/P_Signal_1`
+- RC input 2: `PD4/I/P_Signal_2`
 
-The copied source still contains the original TIM2 channel 1 setup for motor 1;
-it must be replaced with TIM1 channel 1 generation for `PC1` before motor-power
-bring-up.
+Motor PWM runs at approximately 976.6 Hz with a 256-count period. TIM2 provides
+the 8-microsecond timestamp timebase.
 
 `drive_motor()` sets the motor direction GPIO and PWM duty for one motor.
 The common enable pin is set only while both servo inputs are valid.
@@ -99,10 +98,9 @@ The common enable pin is set only while both servo inputs are valid.
 ### `fault_monitor.c`
 
 Periodically checks the V2 fault nets and ADC current-sense channels every
-20 ms. `nFAULT` is PB0 and `nFAULT_2` is PE5. `SO` is ADC channel 5 and `SO_2`
-is ADC channel 4. A fault is confirmed after three consecutive bad readings.
-Voltage sensing is present only behind `ENABLE_VSENSE_CHECK=0` and uses PB1
-ADC channel 1 when enabled.
+20 ms. `nFAULT` is PB4 and `nFAULT_2` is PC5. Current sense uses PB3/ADC3 and
+PB2/ADC2. A fault is confirmed after three consecutive bad readings.
+Voltage sensing is disabled by default; confirm its scaling before enabling it.
 
 ### `status_led.c`
 
@@ -117,20 +115,21 @@ The V2 pin mapping is implemented in the new bring-up modules:
 
 | Function | V2 net | MCU pin |
 |---|---|---|
-| Servo input 1 | `I/P_Signal_1` | PD4 |
-| Servo input 2 | `I/P_Signal_2` | PD3 |
-| Motor 1 phase/direction | `PH/IN1` | PC2 |
-| Motor 1 PWM | `OUT_PWM_1` | PC1 / TIM1_CH1 |
+| RC input 1 | `I/P_Signal_1` | PD2 |
+| RC input 2 | `I/P_Signal_2` | PD4 |
+| Invert switch | `INVERT` | PD3 |
+| Motor 1 phase/direction | `PH/IN1` | PC1 |
+| Motor 1 PWM | `OUT_PWM_1` | PC2 / TIM1_CH2 |
 | Motor 2 phase/direction | `PH/IN2` | PC3 |
-| Motor 2 PWM | `OUT_PWM_2` | PD2 / TIM2_CH3 |
-| Shared motor sleep | `nSLeep` | PF4 |
-| Motor 1 fault | `nFAULT` | PB0 |
-| Motor 2 fault | `nFAULT_2` | PE5 |
-| Motor 1 current sense | `SO` | PB5 / ADC5 |
-| Motor 2 current sense | `SO_2` | PB4 / ADC4 |
-| Voltage sense | `VOLT_SEN` | PB1 / ADC1 |
-| Temperature 1 | `TEMP_SEN_1` | PB3 / ADC3 |
-| Temperature 2 | `TEMP_SEN_2` | PB2 / ADC2 |
+| Motor 2 PWM | `OUT_PWM_2` | PC4 / TIM1_CH4 |
+| Shared motor sleep | `nSLeep` | PE5 |
+| Motor 1 fault | `nFAULT` | PB4 |
+| Motor 2 fault | `nFAULT_2` | PC5 |
+| Motor 1 current sense | `SO` | PB3 / ADC3 |
+| Motor 2 current sense | `SO_2` | PB2 / ADC2 |
+| Voltage sense | `VOLT_SEN` | PB0 / ADC0 |
+| Temperature 1 | `TEMP_SEN_1` | PB5 / ADC5 |
+| Temperature 2 | `TEMP_SEN_2` | PB1 / ADC1 |
 | Hardware version 1 | `HW_Ver_1` | PA1 |
 | Hardware version 2 | `HW_Ver_2` | PA2 |
 | Status LEDs | `LED1`, `LED2`, `LED3` | PC7, PD0, PD7 |
@@ -138,9 +137,9 @@ The V2 pin mapping is implemented in the new bring-up modules:
 V2 schematic reference: `../20A Dual Motor V2.pdf`.
 
 The schematic identifies an STM8S005K6T6C and two DRV8701ERGER drivers.
-It uses `PH/IN1` and `PH/IN2` for the driver direction/phase signals and
-independent `nFAULT`, `nFAULT_2`, `SO`, and `SO_2` nets. These V2 connections
-have not been implemented or verified in the copied source.
+The firmware pin setup is mapped to these nets, but motor direction, PWM
+polarity, fault thresholds, and analog scaling must still be checked on the
+assembled board before applying motor power.
 
 ## Build requirements
 
@@ -152,7 +151,7 @@ Before building for V2:
 - Select the STM8S005K6T6C device configuration.
 - Select the matching peripheral-library device headers and sources.
 - Confirm TIM1, TIM2, GPIO, ADC, and EXTI register availability for the MCU package.
-- Add `stm8s_gpio.c`, `stm8s_tim1.c`, and `stm8s_exti.c` if they are not already
+- Add `stm8s_gpio.c`, `stm8s_tim1.c`, `stm8s_tim2.c`, and `stm8s_exti.c` if they are not already
   supplied by the project setup.
 
 ## UART serial logging
@@ -176,7 +175,7 @@ ST HW=0 T1mV=1650 T2mV=1650 S1=1 S2=1 FAULT=0
 
 Do not connect motor power until the control signals are verified.
 
-1. Disassemble or disable the copied motor-enable paths to keep outputs inactive.
+1. Keep motor power disconnected while building and checking signal pins.
 2. Build against the correct STM8S005K6T6C target.
 3. Verify MCU reset and status LED operation.
 4. Verify both servo pulse inputs and neutral pulse widths.

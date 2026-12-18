@@ -1,5 +1,5 @@
 #include "stm8s.h"
-#include "stm8s_tim1.h"
+#include "stm8s_tim2.h"
 #include "fault_monitor.h"
 
 #define REG8(address) (*(volatile uint8_t *)(address))
@@ -12,8 +12,8 @@
 #define ADC1_DRL REG8(0x5405)
 
 #define GPIOB_IDR REG8(0x5006)
-#define GPIOE_IDR REG8(0x5015)
-#define NFAULT1_MASK 0x01U
+#define GPIOC_IDR REG8(0x500B)
+#define NFAULT1_MASK 0x10U
 #define NFAULT2_MASK 0x20U
 
 #define IS_FAULT_COUNTS     600U
@@ -79,18 +79,18 @@ static uint8_t check_fault(void)
 
     if ((GPIOB_IDR & NFAULT1_MASK) == 0U)
         return 1;
-    if ((GPIOE_IDR & NFAULT2_MASK) == 0U)
+    if ((GPIOC_IDR & NFAULT2_MASK) == 0U)
         return 1;
 
-    value = analog_read(5);
+    value = analog_read(3);
     if (value > IS_FAULT_COUNTS)
         return 1;
-    value = analog_read(4);
+    value = analog_read(2);
     if (value > IS_FAULT_COUNTS)
         return 1;
 
 #if ENABLE_VSENSE_CHECK
-    value = analog_read(1);
+    value = analog_read(0);
     {
         uint32_t pin_mv;
         uint32_t vcc_mv;
@@ -149,7 +149,7 @@ uint8_t FaultMonitor_Update(void)
 {
     uint16_t now_ticks;
 
-    now_ticks = TIM1_GetCounter();
+    now_ticks = TIM2_GetCounter();
     if ((uint16_t)(now_ticks - last_fault_check_ticks) >= FAULT_CHECK_TICKS)
     {
         last_fault_check_ticks = now_ticks;

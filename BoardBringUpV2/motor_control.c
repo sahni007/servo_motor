@@ -1,36 +1,19 @@
 #include "stm8s.h"
 #include "stm8s_tim1.h"
+#include "board.h"
 #include "motor_control.h"
 
 #define REG8(address) (*(volatile uint8_t *)(address))
 
 #define GPIOC_ODR   REG8(0x500A)
-#define GPIOD_ODR   REG8(0x500F)
-#define GPIOF_ODR   REG8(0x5019)
-#define MOTOR_SLEEP_MASK 0x10U
-#define MOTOR1_DIR_MASK 0x04U
+#define GPIOE_ODR   REG8(0x5014)
+#define MOTOR_SLEEP_MASK 0x20U
+#define MOTOR1_DIR_MASK 0x02U
 #define MOTOR2_DIR_MASK 0x08U
 
-#define TIM2_CR1    REG8(0x5300)
-#define TIM2_EGR    REG8(0x5306)
-#define TIM2_CCMR1  REG8(0x5307)
-#define TIM2_CCMR3  REG8(0x5309)
-#define TIM2_CCER1  REG8(0x530A)
-#define TIM2_CCER2  REG8(0x530B)
-#define TIM2_PSCR   REG8(0x530E)
-#define TIM2_ARRH   REG8(0x530F)
-#define TIM2_ARRL   REG8(0x5310)
-#define TIM2_CCR1H  REG8(0x5311)
-#define TIM2_CCR1L  REG8(0x5312)
-#define TIM2_CCR3H  REG8(0x5315)
-#define TIM2_CCR3L  REG8(0x5316)
+#define PWM_PERIOD_COUNTS 255U
 
-#define PWM_PERIOD_COUNTS 1000U
-/* V2 note: OUT_PWM_1 is PC1/TIM1_CH1 and OUT_PWM_2 is PD2/TIM2_CH3.
- * This copied implementation still uses the original TIM2 channel 1 for
- * motor 1; correct it before using motor power. */
-
-/* Output moves RAMP_STEP counts per 1 ms (125 TIM1 ticks): full reversal ~255 ms. */
+/* Output moves RAMP_STEP counts per 1 ms (125 TIM2 ticks): full reversal ~255 ms. */
 #define RAMP_STEP           2
 #define RAMP_INTERVAL_TICKS 125U
 #define REVERSAL_DELAY_TICKS 2500U
@@ -95,34 +78,24 @@ static int16_t ramp_motor(int16_t current, int16_t target, uint16_t now,
 }
 
 /*******************************************************************************
- * @brief   Writes an 8-bit duty command to a TIM2 PWM channel.
+ * @brief   Writes an 8-bit duty command to a TIM1 PWM channel.
  *
- * @details Scales the command to the configured period and writes the compare
- *          register for channel 1 or channel 3.
+ * @details Writes the compare value for channel 2 (PC2) or channel 4 (PC4).
  *
  * @author  Varun Sahni
  * @date    2026-11-17
  *
- * @param   channel  TIM2 channel number: 1 selects channel 1; otherwise 3.
+ * @param   channel  TIM1 channel number: 2 selects channel 2; otherwise 4.
  * @param   value    PWM duty command from 0 to 255.
  *
  * @return  None.
  ******************************************************************************/
 static void set_pwm(uint8_t channel, uint8_t value)
 {
-    uint16_t compare;
-
-    compare = (uint16_t)(((uint32_t)PWM_PERIOD_COUNTS * value) / 255UL);
-    if (channel == 1)
-    {
-        TIM2_CCR1H = (uint8_t)(compare >> 8);
-        TIM2_CCR1L = (uint8_t)compare;
-    }
+    if (channel == 2)
+        TIM1_SetCompare2((uint16_t)value);
     else
-    {
-        TIM2_CCR3H = (uint8_t)(compare >> 8);
-        TIM2_CCR3L = (uint8_t)compare;
-    }
+        TIM1_SetCompare4((uint16_t)value);
 }
 
 /*******************************************************************************
@@ -135,7 +108,7 @@ static void set_pwm(uint8_t channel, uint8_t value)
  * @date    2026-11-17
  *
  * @param   direction_mask  GPIOC bit mask for the motor direction output.
- * @param   pwm_channel     TIM2 PWM channel used by the motor.
+ * @param   pwm_channel     TIM1 PWM channel used by the motor.
  * @param   command         Signed speed command from -255 to 255.
  *
  * @return  None.
@@ -146,7 +119,7 @@ static void drive_motor(uint8_t direction_mask, uint8_t pwm_channel,
     if (command > 0)
     {
         GPIOC_ODR |= direction_mask;
-        set_pwm(pwm_channel, (uint8_t)(255U - (uint8_t)command));
+        set_pwm(pwm_channel, (uint8_t)command);
     }
     else if (command < 0)
     {
@@ -161,10 +134,10 @@ static void drive_motor(uint8_t direction_mask, uint8_t pwm_channel,
 }
 
 /*******************************************************************************
- * @brief   Configures TIM2 channels 1 and 3 for motor PWM.
+ * @brief   Configures TIM1 channels 2 and 4 for motor PWM.
  *
- * @details Sets a 1000-count PWM period, initializes both compare registers
- *          to zero, enables PWM outputs, and starts the timer.
+ * @details Sets the reference 256-count PWM period at 976.6 Hz and enables
+ *          the active-high outputs on PC2 and PC4.
  *
  * @author  Varun Sahni
  * @date    2026-11-17
@@ -175,22 +148,19 @@ static void drive_motor(uint8_t direction_mask, uint8_t pwm_channel,
  ******************************************************************************/
 void MotorControl_Init(void)
 {
-    TIM2_CR1 = 0x00;
-    TIM2_CCER1 = 0x00;
-    TIM2_CCER2 = 0x00;
-    TIM2_CCMR1 = 0x68;
-    TIM2_CCMR3 = 0x68;
-    TIM2_PSCR = 0x00;
-    TIM2_ARRH = 0x03;
-    TIM2_ARRL = 0xE7;
-    TIM2_CCR1H = 0x00;
-    TIM2_CCR1L = 0x00;
-    TIM2_CCR3H = 0x00;
-    TIM2_CCR3L = 0x00;
-    TIM2_EGR = 0x01;
-    TIM2_CCER1 = 0x01;
-    TIM2_CCER2 = 0x01;
-    TIM2_CR1 = 0x81;
+    TIM1_DeInit();
+    TIM1_TimeBaseInit(63U, TIM1_COUNTERMODE_UP, PWM_PERIOD_COUNTS, 0U);
+    TIM1_ARRPreloadConfig(ENABLE);
+    TIM1_OC2Init(TIM1_OCMODE_PWM1, TIM1_OUTPUTSTATE_ENABLE,
+                 TIM1_OUTPUTNSTATE_DISABLE, 0U, TIM1_OCPOLARITY_HIGH,
+                 TIM1_OCNPOLARITY_HIGH, TIM1_OCIDLESTATE_RESET,
+                 TIM1_OCNIDLESTATE_RESET);
+    TIM1_OC4Init(TIM1_OCMODE_PWM1, TIM1_OUTPUTSTATE_ENABLE, 0U,
+                 TIM1_OCPOLARITY_HIGH, TIM1_OCIDLESTATE_RESET);
+    TIM1_OC2PreloadConfig(ENABLE);
+    TIM1_OC4PreloadConfig(ENABLE);
+    TIM1_CtrlPWMOutputs(ENABLE);
+    TIM1_Cmd(ENABLE);
 }
 
 /*******************************************************************************
@@ -243,7 +213,7 @@ void MotorControl_Apply(const MotorCommand *command1,
         output2 = 0;
     }
 
-    now = TIM1_GetCounter();
+    now = Board_GetTicks();
     if ((uint16_t)(now - last_ramp_ticks) >= RAMP_INTERVAL_TICKS)
     {
         last_ramp_ticks = now;
@@ -253,14 +223,11 @@ void MotorControl_Apply(const MotorCommand *command1,
                              &output2_last_direction);
     }
 
-    drive_motor(MOTOR1_DIR_MASK, 1, output1);
-    GPIOC_ODR &= (uint8_t)~MOTOR2_DIR_MASK;
-    set_pwm(3, (uint8_t)((output2 >= 0) ? output2 : -output2));
-    if (output2 > 0)
-        GPIOC_ODR |= MOTOR2_DIR_MASK;
+    drive_motor(MOTOR1_DIR_MASK, 2, output1);
+    drive_motor(MOTOR2_DIR_MASK, 4, output2);
 
     if (command1->valid && command2->valid)
-        GPIOF_ODR |= MOTOR_SLEEP_MASK;
+        GPIOE_ODR |= MOTOR_SLEEP_MASK;
     else
-        GPIOF_ODR &= (uint8_t)~MOTOR_SLEEP_MASK;
+        GPIOE_ODR &= (uint8_t)~MOTOR_SLEEP_MASK;
 }

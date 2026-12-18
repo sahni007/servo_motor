@@ -54,10 +54,10 @@ void V2Sensors_Read(V2SensorData *data)
     pa2 = (GPIOA_IDR & HW_VERSION_2_MASK) != 0U;
     data->hw_version_code = pa1 | (uint8_t)(pa2 << 1);
 
-    data->temp1_counts = analog_read(3);
-    data->temp2_counts = analog_read(2);
-    data->temp1_mv = (uint16_t)(((uint32_t)data->temp1_counts * 3300UL)
+    data->temp1_counts = analog_read(5);
+    data->temp2_counts = analog_read(1);
+    data->temp1_mv = (uint16_t)(((uint32_t)data->temp1_counts * 5000UL)
                               / 1023UL);
-    data->temp2_mv = (uint16_t)(((uint32_t)data->temp2_counts * 3300UL)
+    data->temp2_mv = (uint16_t)(((uint32_t)data->temp2_counts * 5000UL)
                               / 1023UL);
 }

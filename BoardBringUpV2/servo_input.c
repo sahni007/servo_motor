@@ -1,13 +1,14 @@
 #include "stm8s.h"
 #include "stm8s_exti.h"
-#include "stm8s_tim1.h"
+#include "stm8s_tim2.h"
 #include "servo_input.h"
 
 #define REG8(address) (*(volatile uint8_t *)(address))
-#define GPIOA_IDR REG8(0x5001)
+#define GPIOD_IDR REG8(0x5010)
+#define GPIOD_CR2 REG8(0x5013)
 
-#define SERVO1_MASK 0x02
-#define SERVO2_MASK 0x04
+#define SERVO1_MASK 0x04U
+#define SERVO2_MASK 0x10U
 
 #define PULSE_MIN_US      1000U
 #define PULSE_MAX_US      2000U
@@ -34,10 +35,10 @@ static uint16_t servo1_rise_ticks = 0;
 static uint16_t servo2_rise_ticks = 0;
 
 /*******************************************************************************
- * @brief   Captures servo pulse widths on Port A pin transitions.
+ * @brief   Captures servo pulse widths on Port D pin transitions.
  *
  * @details Records rising-edge timestamps and computes pulse widths on falling
- *          edges using TIM1. Completed measurements are published atomically
+ *          edges using TIM2. Completed measurements are published atomically
  *          for the foreground code through the sequence counter.
  *
  * @author  Varun Sahni
@@ -47,7 +48,7 @@ static uint16_t servo2_rise_ticks = 0;
  *
  * @return  None.
  ******************************************************************************/
-@far @interrupt void EXTI_PORTA_IRQHandler(void)
+@far @interrupt void EXTI_PORTD_IRQHandler(void)
 {
     uint8_t pins;
     uint8_t servo1_high;
@@ -56,10 +57,10 @@ static uint16_t servo2_rise_ticks = 0;
     uint16_t width_ticks;
 
     capture_seq++;
-    pins = GPIOA_IDR;
+    pins = GPIOD_IDR;
     servo1_high = (pins & SERVO1_MASK) != 0;
     servo2_high = (pins & SERVO2_MASK) != 0;
-    now_ticks = TIM1_GetCounter();
+    now_ticks = TIM2_GetCounter();
 
     if (servo1_high != servo1_was_high)
     {
@@ -108,8 +109,8 @@ static uint16_t servo2_rise_ticks = 0;
 /*******************************************************************************
  * @brief   Provides the unused TIM4 update interrupt handler.
  *
- * @details TIM4 is not initialized by this firmware; the vector table retains
- *          this empty handler for its existing interrupt-vector entry.
+ * @details TIM4 is not initialized by this firmware; this handler is retained
+ *          for the alternate vector table included with the source folder.
  *
  * @author  Varun Sahni
  * @date    2026-11-17
@@ -167,7 +168,7 @@ static void get_pulses(uint16_t *pulse1, uint16_t *pulse2,
             break;
     }
 
-    now = TIM1_GetCounter();
+    now = TIM2_GetCounter();
     *valid1 = ready1 && (uint16_t)(now - captured_ticks1) <= PULSE_STALE_TICKS;
     *valid2 = ready2 && (uint16_t)(now - captured_ticks2) <= PULSE_STALE_TICKS;
     *pulse1 = *valid1 ? captured_pulse1 : 0;
@@ -224,8 +225,8 @@ static uint8_t decode_pulse(uint16_t pulse, MotorCommand *command)
 /*******************************************************************************
  * @brief   Configures edge-triggered interrupts for servo inputs.
  *
- * @details Selects rising-and-falling Port A edge sensitivity and records the
- *          current PA1 and PA2 states so only subsequent edges are processed.
+ * @details Selects rising-and-falling Port D edge sensitivity for RC1 on PD2
+ *          and RC2 on PD4, then records their current levels.
  *
  * @author  Varun Sahni
  * @date    2026-11-17
@@ -236,9 +237,10 @@ static uint8_t decode_pulse(uint16_t pulse, MotorCommand *command)
  ******************************************************************************/
 void ServoInput_Init(void)
 {
-    EXTI_SetExtIntSensitivity(EXTI_PORT_GPIOA, EXTI_SENSITIVITY_RISE_FALL);
-    servo1_was_high = (GPIOA_IDR & SERVO1_MASK) != 0;
-    servo2_was_high = (GPIOA_IDR & SERVO2_MASK) != 0;
+    EXTI_SetExtIntSensitivity(EXTI_PORT_GPIOD, EXTI_SENSITIVITY_RISE_FALL);
+    GPIOD_CR2 |= SERVO1_MASK | SERVO2_MASK;
+    servo1_was_high = (GPIOD_IDR & SERVO1_MASK) != 0U;
+    servo2_was_high = (GPIOD_IDR & SERVO2_MASK) != 0U;
 }
 
 /*******************************************************************************

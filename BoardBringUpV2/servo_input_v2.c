@@ -1,12 +1,12 @@
 #include "stm8s.h"
-#include "stm8s_tim1.h"
+#include "stm8s_tim2.h"
 #include "servo_input_v2.h"
 
 #define REG8(address) (*(volatile uint8_t *)(address))
 #define GPIOD_IDR REG8(0x5010)
 
-#define SERVO1_MASK 0x10U
-#define SERVO2_MASK 0x08U
+#define SERVO1_MASK 0x04U
+#define SERVO2_MASK 0x10U
 
 #define PULSE_MIN_US 1000U
 #define PULSE_MAX_US 2000U
@@ -63,7 +63,7 @@ void ServoInputV2_Init(void)
     servo2_was_high = (GPIOD_IDR & SERVO2_MASK) != 0U;
     pulse1_us = 0;
     pulse2_us = 0;
-    pulse1_timestamp = TIM1_GetCounter();
+    pulse1_timestamp = TIM2_GetCounter();
     pulse2_timestamp = pulse1_timestamp;
 }
 
@@ -78,7 +78,7 @@ void ServoInputV2_Read(MotorCommand *command1, MotorCommand *command2)
     pins = GPIOD_IDR;
     servo1_high = (pins & SERVO1_MASK) != 0U;
     servo2_high = (pins & SERVO2_MASK) != 0U;
-    now = TIM1_GetCounter();
+    now = TIM2_GetCounter();
 
     if (servo1_high != servo1_was_high)
     {

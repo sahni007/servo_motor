@@ -5,10 +5,10 @@
 #include "motor_control.h"
 #include "motor_command.h"
 #include "status_led.h"
-#include "servo_input_v2.h"
+#include "servo_input.h"
 #include "v2_sensors.h"
 #include "uart_log.h"
-#include "stm8s_tim1.h"
+#include "stm8s_tim2.h"
 
 /*******************************************************************************
  * @brief   Initializes firmware modules and runs the motor-control loop.
@@ -24,6 +24,7 @@
  * @return  int Does not return during normal operation.
  ******************************************************************************/
 static uint16_t last_status_ticks = 0;
+static uint32_t status_elapsed_ticks = 0;
 static uint8_t previous_fault = 0;
 static uint8_t previous_valid1 = 0;
 static uint8_t previous_valid2 = 0;
@@ -60,14 +61,14 @@ int main(void)
     UartLog_WriteString("BOOT V2 bring-up\r\n");
 
     V2Sensors_Init();
-    ServoInputV2_Init();
+    ServoInput_Init();
     MotorControl_Init();
     FaultMonitor_Init();
     rim();
 
     for (;;)
     {
-        ServoInputV2_Read(&command1, &command2);
+        ServoInput_Read(&command1, &command2);
         V2Sensors_Read(&sensor_data);
         fault_active = FaultMonitor_Update();
 
@@ -77,7 +78,7 @@ int main(void)
             UartLog_WriteString("ERR SERVO2 pulse invalid or stale\r\n");
 
         if (previous_fault == 0 && fault_active != 0)
-            UartLog_WriteString("FAULT active: nFAULT/IS/voltage condition detected\r\n");
+            UartLog_WriteString("FAULT active: nFAULT/current condition detected\r\n");
         if (previous_fault != 0 && fault_active == 0)
             UartLog_WriteString("FAULT cleared\r\n");
 
@@ -87,17 +88,20 @@ int main(void)
 
         {
             static uint8_t startup_logged = 0;
-            uint16_t now_ticks = TIM1_GetCounter();
+            uint16_t now_ticks = TIM2_GetCounter();
+            uint16_t delta_ticks = (uint16_t)(now_ticks - last_status_ticks);
+
+            last_status_ticks = now_ticks;
+            status_elapsed_ticks += delta_ticks;
 
             if (startup_logged == 0)
             {
                 startup_logged = 1;
                 print_status(&sensor_data, &command1, &command2, fault_active);
             }
-
-            if ((uint16_t)(now_ticks - last_status_ticks) >= 125000U)
+            else if (status_elapsed_ticks >= 125000UL)
             {
-                last_status_ticks = now_ticks;
+                status_elapsed_ticks -= 125000UL;
                 print_status(&sensor_data, &command1, &command2, fault_active);
             }
         }
